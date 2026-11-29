@@ -53,6 +53,8 @@ Site release zips: `make release` (output under `dist/`).
 
 Comments are multi-line. Finish with a line containing only `.`. Skip with `b` then `.` where prompted.
 
+Chess is played in a post's comments: `/chess`, `/chess w/ @user`, `/chess join`, `/chess decline`, `/chess resign`, `/chess draw`, `/chess accept`, `/chess board`, and `/m e2/e4`. Boards print under each chess comment, and a line above the comment prompt lists the commands you can use.
+
 ## License
 
 Copyright (C) 2026 Billy Wilcosky

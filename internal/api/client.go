@@ -184,6 +184,7 @@ type Comment struct {
 	Status             string `json:"status"`
 	WallQuoteCount     int    `json:"wall_quote_count"`
 	BlockedPlaceholder bool   `json:"blocked_placeholder"`
+	Chess              *Chess `json:"chess,omitempty"`
 }
 
 type Ping struct {
@@ -673,24 +674,31 @@ func (c *Client) ClickSearch(ctx context.Context, slug, q string, page int) ([]P
 }
 
 func (c *Client) Post(ctx context.Context, id string) (Post, []Comment, error) {
+	post, comments, _, err := c.PostThread(ctx, id)
+	return post, comments, err
+}
+
+// PostThread is Post plus the thread's chess game, nil when it has none.
+func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *ChessGame, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/\\?") {
-		return Post{}, nil, fmt.Errorf("invalid post id")
+		return Post{}, nil, nil, fmt.Errorf("invalid post id")
 	}
 	var resp struct {
-		OK       bool      `json:"ok"`
-		Error    string    `json:"error"`
-		Post     Post      `json:"post"`
-		Comments []Comment `json:"comments"`
+		OK        bool       `json:"ok"`
+		Error     string     `json:"error"`
+		Post      Post       `json:"post"`
+		Comments  []Comment  `json:"comments"`
+		ChessGame *ChessGame `json:"chess_game"`
 	}
 	path := "/api/v1/posts/" + url.PathEscape(id)
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &resp); err != nil {
-		return Post{}, nil, err
+		return Post{}, nil, nil, err
 	}
 	if !resp.OK {
-		return Post{}, nil, &APIError{Status: 400, Message: resp.Error}
+		return Post{}, nil, nil, &APIError{Status: 400, Message: resp.Error}
 	}
-	return resp.Post, resp.Comments, nil
+	return resp.Post, resp.Comments, resp.ChessGame, nil
 }
 
 type BitCell struct {
@@ -822,28 +830,39 @@ func (c *Client) WallQuote(ctx context.Context, username string) (int, error) {
 }
 
 func (c *Client) CreateComment(ctx context.Context, postID, body, idempotencyKey string) (Comment, error) {
+	comment, _, err := c.CreateCommentChess(ctx, postID, body, idempotencyKey, 0)
+	return comment, err
+}
+
+// CreateCommentChess posts a comment. chessVersion is sent with chess commands so a stale board is refused; 0 omits it.
+func (c *Client) CreateCommentChess(ctx context.Context, postID, body, idempotencyKey string, chessVersion int) (Comment, *ChessGame, error) {
 	postID = strings.TrimSpace(postID)
 	if postID == "" || strings.ContainsAny(postID, "/\\?") {
-		return Comment{}, fmt.Errorf("invalid post id")
+		return Comment{}, nil, fmt.Errorf("invalid post id")
 	}
 	var resp struct {
-		OK      bool    `json:"ok"`
-		Error   string  `json:"error"`
-		Comment Comment `json:"comment"`
+		OK        bool       `json:"ok"`
+		Error     string     `json:"error"`
+		Comment   Comment    `json:"comment"`
+		ChessGame *ChessGame `json:"chess_game"`
 	}
 	path := "/api/v1/posts/" + url.PathEscape(postID) + "/comments"
-	err := c.doMutateJSON(ctx, http.MethodPost, path, map[string]any{"body": body}, idempotencyKey, &resp)
+	payload := map[string]any{"body": body}
+	if chessVersion > 0 {
+		payload["chess_version"] = chessVersion
+	}
+	err := c.doMutateJSON(ctx, http.MethodPost, path, payload, idempotencyKey, &resp)
 	if err != nil {
-		return Comment{}, err
+		return Comment{}, nil, err
 	}
 	if !resp.OK {
 		msg := resp.Error
 		if msg == "" {
 			msg = "could not post comment"
 		}
-		return Comment{}, &APIError{Status: 422, Message: msg}
+		return Comment{}, nil, &APIError{Status: 422, Message: msg}
 	}
-	return resp.Comment, nil
+	return resp.Comment, resp.ChessGame, nil
 }
 
 func (c *Client) Wall(ctx context.Context, username string, page int) ([]Post, error) {

@@ -301,6 +301,7 @@ func printMenuHelp() {
 	ui.Println("  quote @user opens their wall and clears \"N.")
 	ui.Println("  Comment: several lines, then a line with only .")
 	ui.Println("  b then . skips the comment. A lone . skips posting, then b.")
+	ui.Println("  Chess: /chess, /chess w/ @user, /chess join, /m e2/e4 as a comment.")
 	ui.Println()
 	ui.Println("Pings: type a ping number to open it (moves to Past).")
 	ui.Println("  cs3 pings past - opened archive; c clears all past.")
@@ -405,7 +406,7 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 	}
 	readOnly := false
 	var partial bool
-	post, comments, err := c.Post(ctx, id)
+	post, comments, game, err := c.PostThread(ctx, id)
 	user := localUsername()
 	if err != nil {
 		if !offline.IsNetwork(err) {
@@ -453,6 +454,11 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 				ui.Println("---")
 			}
 			ui.Printf("%d. %s · %s\n   %s\n", i+1, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.Emojicon(cm.Body)))
+			if cm.Chess != nil && !cm.BlockedPlaceholder {
+				if board := ui.FormatChessBoard(cm.Chess.Board); board != "" {
+					ui.Printf("   %s\n", indentBody(board))
+				}
+			}
 		}
 	}
 	ui.Println()
@@ -466,11 +472,14 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 	if post.Status != "" && post.Status != "visible" {
 		return waitForBack()
 	}
-	return promptComment(ctx, c, post.ID)
+	return promptComment(ctx, c, post.ID, game, user)
 }
 
-func promptComment(ctx context.Context, c *api.Client, postID string) (backToMenu bool, err error) {
+func promptComment(ctx context.Context, c *api.Client, postID string, game *api.ChessGame, user string) (backToMenu bool, err error) {
 	for {
+		if game != nil {
+			ui.Println("Chess: " + strings.Join(api.ChessCommands(game, user), " · "))
+		}
 		ui.Println("Comment (end with . on its own line; b then . to skip):")
 		body, err := ui.ReadMultiline(".")
 		if err != nil {
@@ -487,19 +496,30 @@ func promptComment(ctx context.Context, c *api.Client, postID string) (backToMen
 			continue
 		}
 		key := api.NewIdempotencyKey()
-		if _, err := c.CreateComment(ctx, postID, body, key); err != nil {
+		chess := api.IsChessCommand(body)
+		version := 0
+		if chess && game != nil {
+			version = game.Version
+		}
+		if _, _, err := c.CreateCommentChess(ctx, postID, body, key, version); err != nil {
 			err = formatErr(err)
 			if isUnauthorized(err) {
 				return false, err
 			}
 			ui.Printf("Error: %v\n", err)
 			var ae *api.APIError
+			if chess && errors.As(err, &ae) && ae.Status == 409 {
+				return showPostThread(ctx, postID)
+			}
 			if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404 || ae.Status >= 500) {
 				break
 			}
 			continue
 		}
 		ui.Println("Posted.")
+		if chess {
+			return showPostThread(ctx, postID)
+		}
 		break
 	}
 	return waitForBack()
