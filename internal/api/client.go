@@ -68,21 +68,21 @@ func New(baseURL, token string) *Client {
 }
 
 type User struct {
-	Username                 string `json:"username"`
-	UITheme                  string `json:"ui_theme"`
-	UIFont                   string `json:"ui_font"`
-	Timezone                 string `json:"timezone"`
-	Bio                      string `json:"bio"`
-	PreferredBodyColor       string `json:"preferred_body_color"`
-	SoundEnabled             bool   `json:"sound_enabled"`
-	AllowProfilePosts        bool   `json:"allow_profile_posts"`
-	BlockClickInvites        bool   `json:"block_click_invites"`
-	AllowPings               bool   `json:"allow_pings"`
-	AllowPostCommentPings    bool   `json:"allow_post_comment_pings"`
-	AllowCommentReplyPings   bool   `json:"allow_comment_reply_pings"`
-	EmailPingDigest          bool   `json:"email_ping_digest"`
-	EmailPingDigestIfAway    bool   `json:"email_ping_digest_if_away"`
-	PetDisabled              bool   `json:"pet_disabled"`
+	Username                 string           `json:"username"`
+	UITheme                  string           `json:"ui_theme"`
+	UIFont                   string           `json:"ui_font"`
+	Timezone                 string           `json:"timezone"`
+	Bio                      string           `json:"bio"`
+	PreferredBodyColor       string           `json:"preferred_body_color"`
+	SoundEnabled             bool             `json:"sound_enabled"`
+	AllowProfilePosts        bool             `json:"allow_profile_posts"`
+	BlockClickInvites        bool             `json:"block_click_invites"`
+	AllowPings               bool             `json:"allow_pings"`
+	AllowPostCommentPings    bool             `json:"allow_post_comment_pings"`
+	AllowCommentReplyPings   bool             `json:"allow_comment_reply_pings"`
+	EmailPingDigest          bool             `json:"email_ping_digest"`
+	EmailPingDigestIfAway    bool             `json:"email_ping_digest_if_away"`
+	PetDisabled              bool             `json:"pet_disabled"`
 	HideBubbledPosts         bool             `json:"hide_bubbled_posts"`
 	HidePrompts              bool             `json:"hide_prompts"`
 	FederateGlobal           bool             `json:"federate_global"`
@@ -144,14 +144,14 @@ type WritingPromptResponse struct {
 }
 
 type Click struct {
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	Description  string `json:"description,omitempty"`
-	IsMember     bool   `json:"is_member,omitempty"`
-	IsModerator  bool   `json:"is_moderator,omitempty"`
-	JoinPending  bool   `json:"join_pending,omitempty"`
-	IsKicked     bool   `json:"is_kicked,omitempty"`
-	IsHidden     bool   `json:"is_hidden,omitempty"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	IsMember    bool   `json:"is_member,omitempty"`
+	IsModerator bool   `json:"is_moderator,omitempty"`
+	JoinPending bool   `json:"join_pending,omitempty"`
+	IsKicked    bool   `json:"is_kicked,omitempty"`
+	IsHidden    bool   `json:"is_hidden,omitempty"`
 }
 
 type ClickJoinRequest struct {
@@ -185,6 +185,7 @@ type Comment struct {
 	WallQuoteCount     int    `json:"wall_quote_count"`
 	BlockedPlaceholder bool   `json:"blocked_placeholder"`
 	Chess              *Chess `json:"chess,omitempty"`
+	Ttt                *Ttt   `json:"ttt,omitempty"`
 }
 
 type Ping struct {
@@ -209,12 +210,12 @@ type PingTarget struct {
 }
 
 type ReportReply struct {
-	ID                int64  `json:"id"`
-	Body              string `json:"body"`
-	CreatedAt         string `json:"created_at"`
-	ReportID          int64  `json:"report_id"`
-	ReportReason      string `json:"report_reason"`
-	ReportedUsername  string `json:"reported_username"`
+	ID               int64  `json:"id"`
+	Body             string `json:"body"`
+	CreatedAt        string `json:"created_at"`
+	ReportID         int64  `json:"report_id"`
+	ReportReason     string `json:"report_reason"`
+	ReportedUsername string `json:"reported_username"`
 }
 
 type Reminder struct {
@@ -674,15 +675,15 @@ func (c *Client) ClickSearch(ctx context.Context, slug, q string, page int) ([]P
 }
 
 func (c *Client) Post(ctx context.Context, id string) (Post, []Comment, error) {
-	post, comments, _, err := c.PostThread(ctx, id)
+	post, comments, _, _, err := c.PostThread(ctx, id)
 	return post, comments, err
 }
 
-// PostThread is Post plus the thread's chess game, nil when it has none.
-func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *ChessGame, error) {
+// PostThread is Post plus the thread's chess and tic-tac-toe games, nil when absent.
+func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *ChessGame, *TttGame, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/\\?") {
-		return Post{}, nil, nil, fmt.Errorf("invalid post id")
+		return Post{}, nil, nil, nil, fmt.Errorf("invalid post id")
 	}
 	var resp struct {
 		OK        bool       `json:"ok"`
@@ -690,15 +691,16 @@ func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *C
 		Post      Post       `json:"post"`
 		Comments  []Comment  `json:"comments"`
 		ChessGame *ChessGame `json:"chess_game"`
+		TttGame   *TttGame   `json:"ttt_game"`
 	}
 	path := "/api/v1/posts/" + url.PathEscape(id)
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &resp); err != nil {
-		return Post{}, nil, nil, err
+		return Post{}, nil, nil, nil, err
 	}
 	if !resp.OK {
-		return Post{}, nil, nil, &APIError{Status: 400, Message: resp.Error}
+		return Post{}, nil, nil, nil, &APIError{Status: 400, Message: resp.Error}
 	}
-	return resp.Post, resp.Comments, resp.ChessGame, nil
+	return resp.Post, resp.Comments, resp.ChessGame, resp.TttGame, nil
 }
 
 type BitCell struct {
@@ -722,12 +724,12 @@ type BitsAll struct {
 }
 
 type BitsMonths struct {
-	Count        int
-	Months       []BitsMonth
-	HasOlder     bool
-	HasNewer     bool
-	OlderCursor  string
-	NewerCursor  string
+	Count       int
+	Months      []BitsMonth
+	HasOlder    bool
+	HasNewer    bool
+	OlderCursor string
+	NewerCursor string
 }
 
 func (c *Client) Bits(ctx context.Context, username string) (BitsAll, error) {
@@ -830,12 +832,12 @@ func (c *Client) WallQuote(ctx context.Context, username string) (int, error) {
 }
 
 func (c *Client) CreateComment(ctx context.Context, postID, body, idempotencyKey string) (Comment, error) {
-	comment, _, err := c.CreateCommentChess(ctx, postID, body, idempotencyKey, 0)
+	comment, _, err := c.CreateCommentChess(ctx, postID, body, idempotencyKey, 0, 0)
 	return comment, err
 }
 
-// CreateCommentChess posts a comment. chessVersion is sent with chess commands so a stale board is refused; 0 omits it.
-func (c *Client) CreateCommentChess(ctx context.Context, postID, body, idempotencyKey string, chessVersion int) (Comment, *ChessGame, error) {
+// CreateCommentChess posts a comment. A version above 0 is sent so a stale board is refused.
+func (c *Client) CreateCommentChess(ctx context.Context, postID, body, idempotencyKey string, chessVersion, tttVersion int) (Comment, *ChessGame, error) {
 	postID = strings.TrimSpace(postID)
 	if postID == "" || strings.ContainsAny(postID, "/\\?") {
 		return Comment{}, nil, fmt.Errorf("invalid post id")
@@ -850,6 +852,9 @@ func (c *Client) CreateCommentChess(ctx context.Context, postID, body, idempoten
 	payload := map[string]any{"body": body}
 	if chessVersion > 0 {
 		payload["chess_version"] = chessVersion
+	}
+	if tttVersion > 0 {
+		payload["ttt_version"] = tttVersion
 	}
 	err := c.doMutateJSON(ctx, http.MethodPost, path, payload, idempotencyKey, &resp)
 	if err != nil {

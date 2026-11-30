@@ -302,6 +302,7 @@ func printMenuHelp() {
 	ui.Println("  Comment: several lines, then a line with only .")
 	ui.Println("  b then . skips the comment. A lone . skips posting, then b.")
 	ui.Println("  Chess: /chess, /chess w/ @user, /chess join, /m e2/e4 as a comment.")
+	ui.Println("  Tic-tac-toe: /tic-tac-toe, /tic-tac-toe join, /t 5 or /t b2 as a comment.")
 	ui.Println()
 	ui.Println("Pings: type a ping number to open it (moves to Past).")
 	ui.Println("  cs3 pings past - opened archive; c clears all past.")
@@ -406,7 +407,7 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 	}
 	readOnly := false
 	var partial bool
-	post, comments, game, err := c.PostThread(ctx, id)
+	post, comments, game, ttt, err := c.PostThread(ctx, id)
 	user := localUsername()
 	if err != nil {
 		if !offline.IsNetwork(err) {
@@ -459,6 +460,11 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 					ui.Printf("   %s\n", indentBody(board))
 				}
 			}
+			if cm.Ttt != nil && !cm.BlockedPlaceholder {
+				if board := ui.FormatTttBoard(cm.Ttt.Board); board != "" {
+					ui.Printf("   %s\n", indentBody(board))
+				}
+			}
 		}
 	}
 	ui.Println()
@@ -472,13 +478,16 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 	if post.Status != "" && post.Status != "visible" {
 		return waitForBack()
 	}
-	return promptComment(ctx, c, post.ID, game, user)
+	return promptComment(ctx, c, post.ID, game, ttt, user)
 }
 
-func promptComment(ctx context.Context, c *api.Client, postID string, game *api.ChessGame, user string) (backToMenu bool, err error) {
+func promptComment(ctx context.Context, c *api.Client, postID string, game *api.ChessGame, ttt *api.TttGame, user string) (backToMenu bool, err error) {
 	for {
 		if game != nil {
 			ui.Println("Chess: " + strings.Join(api.ChessCommands(game, user), " · "))
+		}
+		if ttt != nil {
+			ui.Println("Tic-tac-toe: " + strings.Join(api.TttCommands(ttt, user), " · "))
 		}
 		ui.Println("Comment (end with . on its own line; b then . to skip):")
 		body, err := ui.ReadMultiline(".")
@@ -497,18 +506,23 @@ func promptComment(ctx context.Context, c *api.Client, postID string, game *api.
 		}
 		key := api.NewIdempotencyKey()
 		chess := api.IsChessCommand(body)
+		tttCmd := api.IsTttCommand(body)
 		version := 0
+		tttVersion := 0
 		if chess && game != nil {
 			version = game.Version
 		}
-		if _, _, err := c.CreateCommentChess(ctx, postID, body, key, version); err != nil {
+		if tttCmd && ttt != nil {
+			tttVersion = ttt.Version
+		}
+		if _, _, err := c.CreateCommentChess(ctx, postID, body, key, version, tttVersion); err != nil {
 			err = formatErr(err)
 			if isUnauthorized(err) {
 				return false, err
 			}
 			ui.Printf("Error: %v\n", err)
 			var ae *api.APIError
-			if chess && errors.As(err, &ae) && ae.Status == 409 {
+			if (chess || tttCmd) && errors.As(err, &ae) && ae.Status == 409 {
 				return showPostThread(ctx, postID)
 			}
 			if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404 || ae.Status >= 500) {
@@ -517,7 +531,7 @@ func promptComment(ctx context.Context, c *api.Client, postID string, game *api.
 			continue
 		}
 		ui.Println("Posted.")
-		if chess {
+		if chess || tttCmd {
 			return showPostThread(ctx, postID)
 		}
 		break
@@ -1382,10 +1396,10 @@ func settingsGet() *cobra.Command {
 
 func settingsSet() *cobra.Command {
 	var (
-		theme, font, timezone, petName, username, password, federateDest                                                                                   string
+		theme, font, timezone, petName, username, password, federateDest                                                                                           string
 		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, digest, digestAway, hideBubbles, hidePrompts, fed, fedComments, petDisabled string
-		offlineOn, offlineLimit, offlineThreads                                                                                                            string
-		offlineClear                                                                                                                                       bool
+		offlineOn, offlineLimit, offlineThreads                                                                                                                    string
+		offlineClear                                                                                                                                               bool
 	)
 	cmd := &cobra.Command{
 		Use:   "set",

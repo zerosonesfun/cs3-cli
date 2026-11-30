@@ -55,6 +55,8 @@ Comments are multi-line. Finish with a line containing only `.`. Skip with `b` t
 
 Chess is played in a post's comments: `/chess`, `/chess w/ @user`, `/chess join`, `/chess decline`, `/chess resign`, `/chess draw`, `/chess accept`, `/chess board`, and `/m e2/e4`. Boards print under each chess comment, and a line above the comment prompt lists the commands you can use.
 
+Tic-tac-toe uses the same comment prompt: `/tic-tac-toe`, `/tic-tac-toe w/ @user`, `/tic-tac-toe join`, `/tic-tac-toe decline`, `/tic-tac-toe resign`, `/tic-tac-toe board`, and `/t 5` or `/t b2`. A thread can have one of each game.
+
 ## License
 
 Copyright (C) 2026 Billy Wilcosky
