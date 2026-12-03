@@ -675,32 +675,91 @@ func (c *Client) ClickSearch(ctx context.Context, slug, q string, page int) ([]P
 }
 
 func (c *Client) Post(ctx context.Context, id string) (Post, []Comment, error) {
-	post, comments, _, _, err := c.PostThread(ctx, id)
-	return post, comments, err
-}
-
-// PostThread is Post plus the thread's chess and tic-tac-toe games, nil when absent.
-func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *ChessGame, *TttGame, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/\\?") {
-		return Post{}, nil, nil, nil, fmt.Errorf("invalid post id")
+		return Post{}, nil, fmt.Errorf("invalid post id")
 	}
 	var resp struct {
-		OK        bool       `json:"ok"`
-		Error     string     `json:"error"`
-		Post      Post       `json:"post"`
-		Comments  []Comment  `json:"comments"`
-		ChessGame *ChessGame `json:"chess_game"`
-		TttGame   *TttGame   `json:"ttt_game"`
+		OK       bool      `json:"ok"`
+		Error    string    `json:"error"`
+		Post     Post      `json:"post"`
+		Comments []Comment `json:"comments"`
 	}
 	path := "/api/v1/posts/" + url.PathEscape(id)
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &resp); err != nil {
-		return Post{}, nil, nil, nil, err
+		return Post{}, nil, err
 	}
 	if !resp.OK {
-		return Post{}, nil, nil, nil, &APIError{Status: 400, Message: resp.Error}
+		return Post{}, nil, &APIError{Status: 400, Message: resp.Error}
 	}
-	return resp.Post, resp.Comments, resp.ChessGame, resp.TttGame, nil
+	return resp.Post, resp.Comments, nil
+}
+
+// PostThread is Post plus the thread's chess and tic-tac-toe games, nil when absent.
+// comments_limit=500 loads the oldest batch for CLI; hasMore/nextOffset support load-more.
+func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *ChessGame, *TttGame, bool, int, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || strings.ContainsAny(id, "/\\?") {
+		return Post{}, nil, nil, nil, false, 0, fmt.Errorf("invalid post id")
+	}
+	var resp struct {
+		OK                  bool       `json:"ok"`
+		Error               string     `json:"error"`
+		Post                Post       `json:"post"`
+		Comments            []Comment  `json:"comments"`
+		CommentsHasMore     bool       `json:"comments_has_more"`
+		CommentsNextOffset  *int       `json:"comments_next_offset"`
+		ChessGame           *ChessGame `json:"chess_game"`
+		TttGame             *TttGame   `json:"ttt_game"`
+	}
+	path := "/api/v1/posts/" + url.PathEscape(id) + "?comments_limit=500"
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &resp); err != nil {
+		return Post{}, nil, nil, nil, false, 0, err
+	}
+	if !resp.OK {
+		return Post{}, nil, nil, nil, false, 0, &APIError{Status: 400, Message: resp.Error}
+	}
+	nextOffset := 0
+	if resp.CommentsNextOffset != nil {
+		nextOffset = *resp.CommentsNextOffset
+	}
+	return resp.Post, resp.Comments, resp.ChessGame, resp.TttGame, resp.CommentsHasMore, nextOffset, nil
+}
+
+// PostComments loads a slice of comments by offset (CLI load-more after the first 500).
+func (c *Client) PostComments(ctx context.Context, id string, offset, limit int) ([]Comment, bool, int, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || strings.ContainsAny(id, "/\\?") {
+		return nil, false, 0, fmt.Errorf("invalid post id")
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit < 1 {
+		limit = 30
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	var resp struct {
+		OK         bool      `json:"ok"`
+		Error      string    `json:"error"`
+		Comments   []Comment `json:"comments"`
+		HasMore    bool      `json:"has_more"`
+		NextOffset *int      `json:"next_offset"`
+	}
+	path := fmt.Sprintf("/api/v1/posts/%s/comments?offset=%d&limit=%d", url.PathEscape(id), offset, limit)
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &resp); err != nil {
+		return nil, false, 0, err
+	}
+	if !resp.OK {
+		return nil, false, 0, &APIError{Status: 400, Message: resp.Error}
+	}
+	nextOffset := 0
+	if resp.NextOffset != nil {
+		nextOffset = *resp.NextOffset
+	}
+	return resp.Comments, resp.HasMore, nextOffset, nil
 }
 
 type BitCell struct {

@@ -400,15 +400,59 @@ func offlineSavedLine(saved time.Time) string {
 	return "Offline · saved " + saved.Local().Format("2006-01-02 15:04")
 }
 
+func printThreadComment(n int, cm api.Comment) {
+	ui.Printf("%d. %s · %s\n   %s\n", n, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.Emojicon(cm.Body)))
+	if cm.Chess != nil && !cm.BlockedPlaceholder {
+		if board := ui.FormatChessBoard(cm.Chess.Board); board != "" {
+			ui.Printf("   %s\n", indentBody(board))
+		}
+	}
+	if cm.Ttt != nil && !cm.BlockedPlaceholder {
+		if board := ui.FormatTttBoard(cm.Ttt.Board); board != "" {
+			ui.Printf("   %s\n", indentBody(board))
+		}
+	}
+}
+
+func appendCommentBatch(comments []api.Comment, batch []api.Comment) []api.Comment {
+	if len(batch) == 0 {
+		return comments
+	}
+	seen := make(map[string]bool, len(comments))
+	for _, cm := range comments {
+		seen[cm.ID] = true
+	}
+	for _, cm := range batch {
+		if seen[cm.ID] {
+			continue
+		}
+		seen[cm.ID] = true
+		comments = append(comments, cm)
+	}
+	return comments
+}
+
 func showPostThread(ctx context.Context, id string) (backToMenu bool, err error) {
+	return showPostThreadAtLeast(ctx, id, 0)
+}
+
+func showPostThreadAtLeast(ctx context.Context, id string, minFill int) (backToMenu bool, err error) {
 	c, err := client(true)
 	if err != nil {
 		return false, err
 	}
 	readOnly := false
 	var partial bool
-	post, comments, game, ttt, err := c.PostThread(ctx, id)
+	var hasMore bool
+	var nextOffset int
 	user := localUsername()
+	// Only use offline depth when a caller already asked to refill (chess/ttt reload).
+	if minFill > 0 {
+		if cached, ok := offline.LoadThread(user, id); ok && len(cached.Comments) > minFill {
+			minFill = len(cached.Comments)
+		}
+	}
+	post, comments, game, ttt, hasMore, nextOffset, err := c.PostThread(ctx, id)
 	if err != nil {
 		if !offline.IsNetwork(err) {
 			return false, formatErr(err)
@@ -419,10 +463,37 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 		}
 		post, comments = page.Post, page.Comments
 		partial = page.Partial
+		hasMore = false
+		nextOffset = 0
 		readOnly = true
 		ui.Println(offlineSavedLine(page.SavedAt))
 	} else {
 		offline.StoreThread(user, post, comments)
+		// Chess/ttt reload: quietly refill past the first 500 to prior depth.
+		for hasMore && len(comments) < minFill {
+			if nextOffset <= 0 {
+				break
+			}
+			batch, batchMore, batchNext, fetchErr := c.PostComments(ctx, id, nextOffset, 100)
+			if fetchErr != nil {
+				break
+			}
+			if len(batch) == 0 {
+				hasMore = false
+				break
+			}
+			comments = appendCommentBatch(comments, batch)
+			offline.StoreThread(user, post, comments)
+			hasMore = batchMore
+			nextOffset = batchNext
+			if !batchMore {
+				break
+			}
+			if batchNext <= 0 {
+				hasMore = false
+				break
+			}
+		}
 	}
 	meta := formatUsername(post.Username, post.WallQuoteCount)
 	if post.IsBubbled {
@@ -454,20 +525,50 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 				ui.Println()
 				ui.Println("---")
 			}
-			ui.Printf("%d. %s · %s\n   %s\n", i+1, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.Emojicon(cm.Body)))
-			if cm.Chess != nil && !cm.BlockedPlaceholder {
-				if board := ui.FormatChessBoard(cm.Chess.Board); board != "" {
-					ui.Printf("   %s\n", indentBody(board))
-				}
-			}
-			if cm.Ttt != nil && !cm.BlockedPlaceholder {
-				if board := ui.FormatTttBoard(cm.Ttt.Board); board != "" {
-					ui.Printf("   %s\n", indentBody(board))
-				}
-			}
+			printThreadComment(i+1, cm)
 		}
 	}
 	ui.Println()
+	if !readOnly {
+		for hasMore {
+			if nextOffset <= 0 {
+				break
+			}
+			more, confErr := ui.Confirm("Load more comments?")
+			if confErr != nil {
+				return false, confErr
+			}
+			if !more {
+				break
+			}
+			batch, batchMore, batchNext, fetchErr := c.PostComments(ctx, id, nextOffset, 100)
+			if fetchErr != nil {
+				ui.Printf("Error: %v\n", formatErr(fetchErr))
+				break
+			}
+			if len(batch) == 0 {
+				hasMore = false
+				break
+			}
+			beforeLen := len(comments)
+			comments = appendCommentBatch(comments, batch)
+			offline.StoreThread(user, post, comments)
+			added := comments[beforeLen:]
+			for i, cm := range added {
+				ui.Println()
+				ui.Println("---")
+				printThreadComment(beforeLen+i+1, cm)
+			}
+			if len(added) > 0 {
+				ui.Println()
+			}
+			hasMore = batchMore
+			nextOffset = batchNext
+			if batchMore && batchNext <= 0 {
+				hasMore = false
+			}
+		}
+	}
 	if readOnly {
 		if partial || post.CommentCount > len(comments) {
 			ui.Println("More comments need a connection.")
@@ -478,10 +579,10 @@ func showPostThread(ctx context.Context, id string) (backToMenu bool, err error)
 	if post.Status != "" && post.Status != "visible" {
 		return waitForBack()
 	}
-	return promptComment(ctx, c, post.ID, game, ttt, user)
+	return promptComment(ctx, c, post.ID, game, ttt, user, len(comments))
 }
 
-func promptComment(ctx context.Context, c *api.Client, postID string, game *api.ChessGame, ttt *api.TttGame, user string) (backToMenu bool, err error) {
+func promptComment(ctx context.Context, c *api.Client, postID string, game *api.ChessGame, ttt *api.TttGame, user string, loadedComments int) (backToMenu bool, err error) {
 	for {
 		if game != nil {
 			ui.Println("Chess: " + strings.Join(api.ChessCommands(game, user), " · "))
@@ -523,7 +624,7 @@ func promptComment(ctx context.Context, c *api.Client, postID string, game *api.
 			ui.Printf("Error: %v\n", err)
 			var ae *api.APIError
 			if (chess || tttCmd) && errors.As(err, &ae) && ae.Status == 409 {
-				return showPostThread(ctx, postID)
+				return showPostThreadAtLeast(ctx, postID, loadedComments)
 			}
 			if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404 || ae.Status >= 500) {
 				break
@@ -532,7 +633,7 @@ func promptComment(ctx context.Context, c *api.Client, postID string, game *api.
 		}
 		ui.Println("Posted.")
 		if chess || tttCmd {
-			return showPostThread(ctx, postID)
+			return showPostThreadAtLeast(ctx, postID, loadedComments+1)
 		}
 		break
 	}

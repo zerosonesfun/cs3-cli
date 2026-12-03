@@ -180,9 +180,18 @@ func StoreThread(username string, post api.Post, comments []api.Comment) {
 	}
 	mu.Lock()
 	index := readIndex(username)
-	before := index
+	before := cloneIndex(index)
+	existingForPost := 0
+	for _, row := range index.Comments {
+		if row.PostID == post.ID {
+			existingForPost++
+		}
+	}
+	// A shorter first page (e.g. comments_limit=500 after load-more) must not
+	// wipe later comments still on disk.
+	pruneExtras := len(comments) >= existingForPost
 	for _, row := range append([]indexComment(nil), index.Comments...) {
-		if row.PostID == post.ID && !keep[row.ID] {
+		if row.PostID == post.ID && !keep[row.ID] && pruneExtras {
 			dropComment(&index, row.ID)
 		}
 	}
@@ -226,7 +235,7 @@ func RemovePost(username, id string) {
 		return
 	}
 	index := readIndex(username)
-	before := index
+	before := cloneIndex(index)
 	dropPost(&index, id)
 	apply(username, before, index)
 	_ = writeIndex(username, index)
@@ -749,7 +758,7 @@ func commentsFor(index indexFile, postID string) []indexComment {
 			rows = append(rows, comment)
 		}
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].CreatedAt < rows[j].CreatedAt })
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].CreatedAt < rows[j].CreatedAt })
 	return rows
 }
 

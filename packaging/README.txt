@@ -64,8 +64,8 @@ cs3 feed
   Example: morning catch-up — skim the list, type 3 to read #3 and reply.
 
 cs3 post <id>
-  Show one post and its comments, then prompt to comment (use the id
-  from the feed list).
+  Show one post and its oldest 500 comments (Confirm for more, 100 at a
+  time), then prompt to comment (use the id from the feed list).
   Example: cs3 post a1b2c3d4
 
 cs3 post create

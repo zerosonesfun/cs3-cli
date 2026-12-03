@@ -3,7 +3,7 @@
 APP=cs3
 PKG=./cmd/cs3
 DIST=dist
-VERSION?=1.1.1
+VERSION?=1.4.0
 
 .PHONY: build release clean tidy
 
