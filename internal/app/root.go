@@ -1497,8 +1497,9 @@ func settingsGet() *cobra.Command {
 
 func settingsSet() *cobra.Command {
 	var (
-		theme, font, timezone, petName, username, password, federateDest                                                                                           string
+		theme, font, timezone, petName, username, password, federateDest, blockPhrase, blockRegex                                                                   string
 		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, digest, digestAway, hideBubbles, hidePrompts, fed, fedComments, petDisabled string
+		blockPhraseOn, blockRegexOn                                                                                                                                 string
 		offlineOn, offlineLimit, offlineThreads                                                                                                                    string
 		offlineClear                                                                                                                                               bool
 	)
@@ -1528,6 +1529,8 @@ func settingsSet() *cobra.Command {
 				"pet_disabled":              &petDisabled,
 				"hide_bubbled_posts":        &hideBubbles,
 				"hide_prompts":              &hidePrompts,
+				"block_content_phrase_on":   &blockPhraseOn,
+				"block_content_regex_on":    &blockRegexOn,
 				"federate_global":           &fed,
 				"federate_comments":         &fedComments,
 			}
@@ -1540,6 +1543,12 @@ func settingsSet() *cobra.Command {
 					return fmt.Errorf("%s: %w", k, err)
 				}
 				patch[k] = v
+			}
+			if cmd.Flags().Changed("block-phrase") {
+				patch["block_content_phrase"] = strings.TrimSpace(blockPhrase)
+			}
+			if cmd.Flags().Changed("block-regex") {
+				patch["block_content_regex"] = strings.TrimSpace(blockRegex)
 			}
 			if federateDest != "" {
 				d := strings.ToLower(strings.TrimSpace(federateDest))
@@ -1686,6 +1695,10 @@ func settingsSet() *cobra.Command {
 	cmd.Flags().StringVar(&petDisabled, "pet-disabled", "", "on|off - hide your pet")
 	cmd.Flags().StringVar(&hideBubbles, "hide-bubbles", "", "on|off - hide bubbled posts from main feed")
 	cmd.Flags().StringVar(&hidePrompts, "hide-prompts", "", "on|off - turn off prompts and hide Prompt replies from main feed")
+	cmd.Flags().StringVar(&blockPhraseOn, "block-phrase-on", "", "on|off - block posts/comments containing a phrase")
+	cmd.Flags().StringVar(&blockPhrase, "block-phrase", "", "word or phrase to hide from feeds (with --block-phrase-on)")
+	cmd.Flags().StringVar(&blockRegexOn, "block-regex-on", "", "on|off - block posts/comments matching a PHP regex")
+	cmd.Flags().StringVar(&blockRegex, "block-regex", "", "PHP regex with delimiters (with --block-regex-on)")
 	cmd.Flags().StringVar(&fed, "federate", "", "on|off - share main feed + own wall posts to Fediverse")
 	cmd.Flags().StringVar(&federateDest, "federate-destination", "", "cs3|mastodon - where sharing goes when on")
 	cmd.Flags().StringVar(&fedComments, "federate-comments", "", "on|off - also share comments (requires federate on)")
@@ -1781,6 +1794,8 @@ func settingsInteractive(ctx context.Context) error {
 	ui.Println("20) Toggle also share comments")
 	ui.Println("21) Blocked Users")
 	ui.Println("22) Toggle turn off prompts")
+	ui.Println("23) Blocked Posts phrase filter")
+	ui.Println("24) Blocked Posts regex filter")
 	ui.Println("0) Back")
 	choice, err := ui.ReadLine("Choice: ")
 	if err != nil || choice == "" || choice == "0" {
@@ -1809,6 +1824,12 @@ func settingsInteractive(ctx context.Context) error {
 	}
 	if choice == "21" {
 		return blockedUsersInteractive(ctx)
+	}
+	if choice == "23" {
+		return setBlockContentPhraseInteractive(ctx, c, u)
+	}
+	if choice == "24" {
+		return setBlockContentRegexInteractive(ctx, c, u)
 	}
 	patch := map[string]any{}
 	switch choice {
@@ -1870,6 +1891,87 @@ func settingsInteractive(ctx context.Context) error {
 		return fmt.Errorf("unknown choice")
 	}
 	u2, warnings, err := c.UpdateSettings(ctx, patch)
+	if err != nil {
+		return formatErr(err)
+	}
+	for _, w := range warnings {
+		ui.Printf("Warning: %s\n", w)
+	}
+	ui.Println("Saved.")
+	printSettingsLoaded(ctx, c, u2)
+	return nil
+}
+
+func setBlockContentPhraseInteractive(ctx context.Context, c *api.Client, u api.User) error {
+	ui.Println("Block posts and comments containing a word or phrase (case-insensitive).")
+	ui.Printf("Currently: %s", onOff(u.BlockContentPhraseOn))
+	if u.BlockContentPhrase != "" {
+		ui.Printf(" · %s", u.BlockContentPhrase)
+	}
+	ui.Println()
+	on, err := ui.Confirm("Turn on phrase filter?")
+	if err != nil {
+		return err
+	}
+	phrase := u.BlockContentPhrase
+	if on {
+		v, err := ui.ReadLine("Word or phrase: ")
+		if err != nil {
+			return err
+		}
+		phrase = strings.TrimSpace(v)
+		if phrase == "" {
+			return fmt.Errorf("enter a word or phrase, or turn this off")
+		}
+		if len([]rune(phrase)) > 100 {
+			return fmt.Errorf("phrase is too long (max 100)")
+		}
+	}
+	u2, warnings, err := c.UpdateSettings(ctx, map[string]any{
+		"block_content_phrase_on": on,
+		"block_content_phrase":    phrase,
+	})
+	if err != nil {
+		return formatErr(err)
+	}
+	for _, w := range warnings {
+		ui.Printf("Warning: %s\n", w)
+	}
+	ui.Println("Saved.")
+	printSettingsLoaded(ctx, c, u2)
+	return nil
+}
+
+func setBlockContentRegexInteractive(ctx context.Context, c *api.Client, u api.User) error {
+	ui.Println("Block posts and comments matching a PHP regular expression (include delimiters).")
+	ui.Println("Examples: /#\\S+/u  ·  /(?i)\\b(?:tree|rock)\\b/u")
+	ui.Printf("Currently: %s", onOff(u.BlockContentRegexOn))
+	if u.BlockContentRegex != "" {
+		ui.Printf(" · %s", u.BlockContentRegex)
+	}
+	ui.Println()
+	on, err := ui.Confirm("Turn on regex filter?")
+	if err != nil {
+		return err
+	}
+	pattern := u.BlockContentRegex
+	if on {
+		v, err := ui.ReadLine("Regular expression: ")
+		if err != nil {
+			return err
+		}
+		pattern = strings.TrimSpace(v)
+		if pattern == "" {
+			return fmt.Errorf("enter a regular expression, or turn this off")
+		}
+		if len(pattern) > 200 {
+			return fmt.Errorf("regular expression is too long (max 200)")
+		}
+	}
+	u2, warnings, err := c.UpdateSettings(ctx, map[string]any{
+		"block_content_regex_on": on,
+		"block_content_regex":    pattern,
+	})
 	if err != nil {
 		return formatErr(err)
 	}
@@ -2305,6 +2407,15 @@ func printSettings(u api.User, pet *api.Pet, petErr error) {
 	ui.Println("  (old posts that get bubbled to the top of the main feed once a day)")
 	ui.Printf("  hide bubbled posts:    %s\n", onOff(u.HideBubbledPosts))
 	ui.Printf("  prompts off:           %s\n", onOff(u.HidePrompts))
+	ui.Println("Blocked Posts:")
+	ui.Printf("  phrase filter:         %s\n", onOff(u.BlockContentPhraseOn))
+	if u.BlockContentPhrase != "" {
+		ui.Printf("  phrase:                %s\n", u.BlockContentPhrase)
+	}
+	ui.Printf("  regex filter:          %s\n", onOff(u.BlockContentRegexOn))
+	if u.BlockContentRegex != "" {
+		ui.Printf("  regex:                 %s\n", u.BlockContentRegex)
+	}
 	tz := u.Timezone
 	if tz == "" {
 		tz = "auto (" + api.LocalTimezone() + ")"

@@ -85,6 +85,10 @@ type User struct {
 	PetDisabled              bool             `json:"pet_disabled"`
 	HideBubbledPosts         bool             `json:"hide_bubbled_posts"`
 	HidePrompts              bool             `json:"hide_prompts"`
+	BlockContentPhraseOn     bool             `json:"block_content_phrase_on"`
+	BlockContentPhrase       string           `json:"block_content_phrase"`
+	BlockContentRegexOn      bool             `json:"block_content_regex_on"`
+	BlockContentRegex        string           `json:"block_content_regex"`
 	FederateGlobal           bool             `json:"federate_global"`
 	FederateDestination      string           `json:"federate_destination"`
 	FederateComments         bool             `json:"federate_comments"`
