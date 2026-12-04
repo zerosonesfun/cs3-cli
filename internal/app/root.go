@@ -1499,7 +1499,7 @@ func settingsSet() *cobra.Command {
 	var (
 		theme, font, timezone, petName, username, password, federateDest, blockPhrase, blockRegex                                                                   string
 		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, digest, digestAway, hideBubbles, hidePrompts, fed, fedComments, petDisabled string
-		blockPhraseOn, blockRegexOn                                                                                                                                 string
+		blockPhraseOn, blockRegexOn, blockPhraseMainOnly, blockRegexMainOnly                                                                                        string
 		offlineOn, offlineLimit, offlineThreads                                                                                                                    string
 		offlineClear                                                                                                                                               bool
 	)
@@ -1529,10 +1529,12 @@ func settingsSet() *cobra.Command {
 				"pet_disabled":              &petDisabled,
 				"hide_bubbled_posts":        &hideBubbles,
 				"hide_prompts":              &hidePrompts,
-				"block_content_phrase_on":   &blockPhraseOn,
-				"block_content_regex_on":    &blockRegexOn,
-				"federate_global":           &fed,
-				"federate_comments":         &fedComments,
+				"block_content_phrase_on":             &blockPhraseOn,
+				"block_content_phrase_main_feed_only": &blockPhraseMainOnly,
+				"block_content_regex_on":              &blockRegexOn,
+				"block_content_regex_main_feed_only":  &blockRegexMainOnly,
+				"federate_global":                     &fed,
+				"federate_comments":                   &fedComments,
 			}
 			for k, ptr := range boolFields {
 				if *ptr == "" {
@@ -1697,8 +1699,10 @@ func settingsSet() *cobra.Command {
 	cmd.Flags().StringVar(&hidePrompts, "hide-prompts", "", "on|off - turn off prompts and hide Prompt replies from main feed")
 	cmd.Flags().StringVar(&blockPhraseOn, "block-phrase-on", "", "on|off - block posts/comments containing a phrase")
 	cmd.Flags().StringVar(&blockPhrase, "block-phrase", "", "word or phrase to hide from feeds (with --block-phrase-on)")
+	cmd.Flags().StringVar(&blockPhraseMainOnly, "block-phrase-main-only", "", "on|off - phrase filter only on main feed")
 	cmd.Flags().StringVar(&blockRegexOn, "block-regex-on", "", "on|off - block posts/comments matching a PHP regex")
 	cmd.Flags().StringVar(&blockRegex, "block-regex", "", "PHP regex with delimiters (with --block-regex-on)")
+	cmd.Flags().StringVar(&blockRegexMainOnly, "block-regex-main-only", "", "on|off - regex filter only on main feed")
 	cmd.Flags().StringVar(&fed, "federate", "", "on|off - share main feed + own wall posts to Fediverse")
 	cmd.Flags().StringVar(&federateDest, "federate-destination", "", "cs3|mastodon - where sharing goes when on")
 	cmd.Flags().StringVar(&fedComments, "federate-comments", "", "on|off - also share comments (requires federate on)")
@@ -1908,6 +1912,7 @@ func setBlockContentPhraseInteractive(ctx context.Context, c *api.Client, u api.
 	if u.BlockContentPhrase != "" {
 		ui.Printf(" · %s", u.BlockContentPhrase)
 	}
+	ui.Printf(" · main feed only: %s", onOff(u.BlockContentPhraseMainFeedOnly))
 	ui.Println()
 	on, err := ui.Confirm("Turn on phrase filter?")
 	if err != nil {
@@ -1927,9 +1932,20 @@ func setBlockContentPhraseInteractive(ctx context.Context, c *api.Client, u api.
 			return fmt.Errorf("phrase is too long (max 100)")
 		}
 	}
+	// Default Enter to the current preference so re-saving does not clear main-feed-only.
+	var mainOnly bool
+	if u.BlockContentPhraseMainFeedOnly {
+		mainOnly, err = ui.ConfirmDefaultYes("Only let this affect the main feed?")
+	} else {
+		mainOnly, err = ui.Confirm("Only let this affect the main feed?")
+	}
+	if err != nil {
+		return err
+	}
 	u2, warnings, err := c.UpdateSettings(ctx, map[string]any{
-		"block_content_phrase_on": on,
-		"block_content_phrase":    phrase,
+		"block_content_phrase_on":             on,
+		"block_content_phrase":                phrase,
+		"block_content_phrase_main_feed_only": mainOnly,
 	})
 	if err != nil {
 		return formatErr(err)
@@ -1949,6 +1965,7 @@ func setBlockContentRegexInteractive(ctx context.Context, c *api.Client, u api.U
 	if u.BlockContentRegex != "" {
 		ui.Printf(" · %s", u.BlockContentRegex)
 	}
+	ui.Printf(" · main feed only: %s", onOff(u.BlockContentRegexMainFeedOnly))
 	ui.Println()
 	on, err := ui.Confirm("Turn on regex filter?")
 	if err != nil {
@@ -1968,9 +1985,19 @@ func setBlockContentRegexInteractive(ctx context.Context, c *api.Client, u api.U
 			return fmt.Errorf("regular expression is too long (max 200)")
 		}
 	}
+	var mainOnly bool
+	if u.BlockContentRegexMainFeedOnly {
+		mainOnly, err = ui.ConfirmDefaultYes("Only let this affect the main feed?")
+	} else {
+		mainOnly, err = ui.Confirm("Only let this affect the main feed?")
+	}
+	if err != nil {
+		return err
+	}
 	u2, warnings, err := c.UpdateSettings(ctx, map[string]any{
-		"block_content_regex_on": on,
-		"block_content_regex":    pattern,
+		"block_content_regex_on":             on,
+		"block_content_regex":                pattern,
+		"block_content_regex_main_feed_only": mainOnly,
 	})
 	if err != nil {
 		return formatErr(err)
@@ -2412,10 +2439,12 @@ func printSettings(u api.User, pet *api.Pet, petErr error) {
 	if u.BlockContentPhrase != "" {
 		ui.Printf("  phrase:                %s\n", u.BlockContentPhrase)
 	}
+	ui.Printf("  phrase main feed only: %s\n", onOff(u.BlockContentPhraseMainFeedOnly))
 	ui.Printf("  regex filter:          %s\n", onOff(u.BlockContentRegexOn))
 	if u.BlockContentRegex != "" {
 		ui.Printf("  regex:                 %s\n", u.BlockContentRegex)
 	}
+	ui.Printf("  regex main feed only:  %s\n", onOff(u.BlockContentRegexMainFeedOnly))
 	tz := u.Timezone
 	if tz == "" {
 		tz = "auto (" + api.LocalTimezone() + ")"
