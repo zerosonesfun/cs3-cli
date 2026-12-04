@@ -1740,7 +1740,7 @@ func printOfflinePrefs(username string) {
 		return
 	}
 	prefs := offline.LoadPrefs(username)
-	ui.Println("Offline reading (this device):")
+	ui.Println("Offline Reading (This Device):")
 	ui.Printf("  enabled:               %s\n", onOff(prefs.Enabled))
 	ui.Printf("  limit:                 %d MB\n", prefs.LimitMB)
 	ui.Printf("  keep discussions:      %s\n", onOff(prefs.KeepThreads))
@@ -1779,7 +1779,7 @@ func settingsInteractive(ctx context.Context) error {
 	ui.Println("18) Connect Mastodon")
 	ui.Println("19) Disconnect Mastodon")
 	ui.Println("20) Toggle also share comments")
-	ui.Println("21) Blocked users")
+	ui.Println("21) Blocked Users")
 	ui.Println("22) Toggle turn off prompts")
 	ui.Println("0) Back")
 	choice, err := ui.ReadLine("Choice: ")
