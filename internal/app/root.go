@@ -1032,10 +1032,21 @@ func showPings(ctx context.Context) error {
 }
 
 func pingSummary(p api.Ping) string {
-	if p.Kind == "mention" {
-		return "\x1b[1m" + p.Summary + "\x1b[0m"
+	summary := strings.TrimSpace(p.Summary)
+	if summary == "" {
+		switch p.Kind {
+		case "wall_post":
+			summary = "@" + p.ActorUsername + " wrote on your wall"
+		case "mention":
+			summary = "@" + p.ActorUsername + " mentioned you"
+		default:
+			summary = p.Summary
+		}
 	}
-	return p.Summary
+	if p.Kind == "mention" {
+		return "\x1b[1m" + summary + "\x1b[0m"
+	}
+	return summary
 }
 
 func printPingLine(n int, mark string, p api.Ping) {
@@ -1498,7 +1509,7 @@ func settingsGet() *cobra.Command {
 func settingsSet() *cobra.Command {
 	var (
 		theme, font, timezone, petName, username, password, federateDest, blockPhrase, blockRegex                                                                   string
-		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, digest, digestAway, hideBubbles, hidePrompts, fed, fedComments, petDisabled string
+		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, wallPostPings, digest, digestAway, hideBubbles, hidePrompts, fed, fedComments, petDisabled string
 		blockPhraseOn, blockRegexOn, blockPhraseMainOnly, blockRegexMainOnly                                                                                        string
 		offlineOn, offlineLimit, offlineThreads                                                                                                                    string
 		offlineClear                                                                                                                                               bool
@@ -1524,6 +1535,7 @@ func settingsSet() *cobra.Command {
 				"allow_pings":               &pings,
 				"allow_post_comment_pings":  &postCommentPings,
 				"allow_comment_reply_pings": &commentReplyPings,
+				"allow_wall_post_pings":     &wallPostPings,
 				"email_ping_digest":         &digest,
 				"email_ping_digest_if_away": &digestAway,
 				"pet_disabled":              &petDisabled,
@@ -1692,6 +1704,7 @@ func settingsSet() *cobra.Command {
 	cmd.Flags().StringVar(&pings, "pings", "", "on|off - @mention pings")
 	cmd.Flags().StringVar(&postCommentPings, "post-comment-pings", "", "on|off - pings when someone comments on your posts")
 	cmd.Flags().StringVar(&commentReplyPings, "comment-reply-pings", "", "on|off - pings when someone comments after you")
+	cmd.Flags().StringVar(&wallPostPings, "wall-post-pings", "", "on|off - pings when someone posts on your wall")
 	cmd.Flags().StringVar(&digest, "email-digest", "", "on|off - daily unread ping email")
 	cmd.Flags().StringVar(&digestAway, "email-ping-digest-if-away", "", "on|off - send the digest only after more than 2 days away")
 	cmd.Flags().StringVar(&petDisabled, "pet-disabled", "", "on|off - hide your pet")
@@ -1786,38 +1799,39 @@ func settingsInteractive(ctx context.Context) error {
 	ui.Println("8) Toggle @mention pings")
 	ui.Println("9) Toggle comments-on-your-posts pings")
 	ui.Println("10) Toggle comments-after-you pings")
-	ui.Println("11) Toggle email ping digest")
-	ui.Println("12) Toggle Fediverse sharing")
-	ui.Println("13) Pet name")
-	ui.Println("14) Change username (max 3 times)")
-	ui.Println("15) Toggle digest only if away more than 2 days")
-	ui.Println("16) Toggle disable pet")
-	ui.Println("17) Fediverse destination (cs3|mastodon)")
-	ui.Println("18) Connect Mastodon")
-	ui.Println("19) Disconnect Mastodon")
-	ui.Println("20) Toggle also share comments")
-	ui.Println("21) Blocked Users")
-	ui.Println("22) Toggle turn off prompts")
-	ui.Println("23) Blocked Posts phrase filter")
-	ui.Println("24) Blocked Posts regex filter")
+	ui.Println("11) Toggle wall-post pings")
+	ui.Println("12) Toggle email ping digest")
+	ui.Println("13) Toggle Fediverse sharing")
+	ui.Println("14) Pet name")
+	ui.Println("15) Change username (max 3 times)")
+	ui.Println("16) Toggle digest only if away more than 2 days")
+	ui.Println("17) Toggle disable pet")
+	ui.Println("18) Fediverse destination (cs3|mastodon)")
+	ui.Println("19) Connect Mastodon")
+	ui.Println("20) Disconnect Mastodon")
+	ui.Println("21) Toggle also share comments")
+	ui.Println("22) Blocked Users")
+	ui.Println("23) Toggle turn off prompts")
+	ui.Println("24) Blocked Posts phrase filter")
+	ui.Println("25) Blocked Posts regex filter")
 	ui.Println("0) Back")
 	choice, err := ui.ReadLine("Choice: ")
 	if err != nil || choice == "" || choice == "0" {
 		return nil
 	}
-	if choice == "13" {
+	if choice == "14" {
 		return setPetNameInteractive(ctx, c, u)
 	}
-	if choice == "14" {
+	if choice == "15" {
 		return setUsernameInteractive(ctx, c, u)
 	}
-	if choice == "17" {
+	if choice == "18" {
 		return setFederateDestinationInteractive(ctx, c)
 	}
-	if choice == "18" {
+	if choice == "19" {
 		return connectMastodonInteractive(ctx, c)
 	}
-	if choice == "19" {
+	if choice == "20" {
 		u2, err := c.MastodonDisconnect(ctx)
 		if err != nil {
 			return formatErr(err)
@@ -1826,13 +1840,13 @@ func settingsInteractive(ctx context.Context) error {
 		printSettingsLoaded(ctx, c, u2)
 		return nil
 	}
-	if choice == "21" {
+	if choice == "22" {
 		return blockedUsersInteractive(ctx)
 	}
-	if choice == "23" {
+	if choice == "24" {
 		return setBlockContentPhraseInteractive(ctx, c, u)
 	}
-	if choice == "24" {
+	if choice == "25" {
 		return setBlockContentRegexInteractive(ctx, c, u)
 	}
 	patch := map[string]any{}
@@ -1880,16 +1894,18 @@ func settingsInteractive(ctx context.Context) error {
 	case "10":
 		patch["allow_comment_reply_pings"] = !u.AllowCommentReplyPings
 	case "11":
-		patch["email_ping_digest"] = !u.EmailPingDigest
+		patch["allow_wall_post_pings"] = !u.AllowWallPostPings
 	case "12":
+		patch["email_ping_digest"] = !u.EmailPingDigest
+	case "13":
 		patch["federate_global"] = !u.FederateGlobal
-	case "15":
-		patch["email_ping_digest_if_away"] = !u.EmailPingDigestIfAway
 	case "16":
+		patch["email_ping_digest_if_away"] = !u.EmailPingDigestIfAway
+	case "17":
 		patch["pet_disabled"] = !u.PetDisabled
-	case "20":
+	case "21":
 		patch["federate_comments"] = !u.FederateComments
-	case "22":
+	case "23":
 		patch["hide_prompts"] = !u.HidePrompts
 	default:
 		return fmt.Errorf("unknown choice")
@@ -2456,6 +2472,7 @@ func printSettings(u api.User, pet *api.Pet, petErr error) {
 	ui.Printf("  mention pings:         %s\n", onOff(u.AllowPings))
 	ui.Printf("  post comment pings:    %s\n", onOff(u.AllowPostCommentPings))
 	ui.Printf("  comment reply pings:   %s\n", onOff(u.AllowCommentReplyPings))
+	ui.Printf("  wall post pings:       %s\n", onOff(u.AllowWallPostPings))
 	ui.Printf("  email ping digest:     %s\n", onOff(u.EmailPingDigest))
 	ui.Printf("  digest if away:        %s\n", onOff(u.EmailPingDigestIfAway))
 	printFederate(u)

@@ -80,6 +80,7 @@ type User struct {
 	AllowPings               bool             `json:"allow_pings"`
 	AllowPostCommentPings    bool             `json:"allow_post_comment_pings"`
 	AllowCommentReplyPings   bool             `json:"allow_comment_reply_pings"`
+	AllowWallPostPings       bool             `json:"allow_wall_post_pings"`
 	EmailPingDigest          bool             `json:"email_ping_digest"`
 	EmailPingDigestIfAway    bool             `json:"email_ping_digest_if_away"`
 	PetDisabled              bool             `json:"pet_disabled"`
