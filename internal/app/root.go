@@ -499,6 +499,7 @@ func showPostThreadAtLeast(ctx context.Context, id string, minFill int) (backToM
 	if post.IsBubbled {
 		meta = "bubbled • " + meta
 	}
+	meta += postPermalinkContext(post)
 	ui.Printf("\n%s · %s · %s", meta, post.CreatedAt, post.ID)
 	if post.IsBubbled {
 		ui.Printf("\n%s", bubbleNotice)
@@ -2434,6 +2435,26 @@ func formatUsername(username string, wallQuoteCount int) string {
 		return "@" + username + " \"" + label
 	}
 	return "@" + username
+}
+
+func postPermalinkContext(post api.Post) string {
+	scope := strings.ToLower(strings.TrimSpace(post.Scope))
+	if scope == "click" {
+		name := strings.TrimSpace(post.ClickName)
+		if name == "" {
+			name = strings.TrimSpace(post.ClickSlug)
+		}
+		if name != "" {
+			return " (in " + name + ")"
+		}
+	}
+	if scope == "profile" {
+		owner := strings.TrimSpace(post.ProfileUsername)
+		if owner != "" {
+			return " (on @" + owner + "'s Wall)"
+		}
+	}
+	return ""
 }
 
 func printSettingsLoaded(ctx context.Context, c *api.Client, u api.User) {

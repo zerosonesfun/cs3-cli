@@ -125,6 +125,7 @@ type Post struct {
 	Scope                string `json:"scope"`
 	ClickSlug            string `json:"click_slug"`
 	ClickName            string `json:"click_name"`
+	ProfileUsername      string `json:"profile_username"`
 	Status               string `json:"status"`
 	CreatedAt            string `json:"created_at"`
 	UpdatedAt            string `json:"updated_at"`
