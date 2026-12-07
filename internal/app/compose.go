@@ -265,7 +265,7 @@ func showMyPostDetail(ctx context.Context, post api.Post) error {
 		ui.Printf("%s\n", ui.FormatArt(post.Body, post.ArtColors, false))
 	} else {
 		printWritingPromptQuote(post.WritingPromptText)
-		ui.Printf("%s\n", ui.Emojicon(post.Body))
+		ui.Printf("%s\n", ui.FormatBody(post.Body))
 	}
 	if post.CanEdit || post.CanDelete {
 		ui.Println()
@@ -365,7 +365,7 @@ func deletePost(ctx context.Context, id string, confirm bool) error {
 		return fmt.Errorf("this delete requires a moderation reason — use the website")
 	}
 	if confirm {
-		preview := ui.Truncate(ui.Emojicon(post.Body), 120)
+		preview := ui.Truncate(ui.FormatBodyPlain(post.Body), 120)
 		if post.IsArt {
 			preview = ui.FormatArt(post.Body, post.ArtColors, true)
 		}
@@ -474,7 +474,7 @@ func printMyPosts(posts []api.Post) {
 		if kind != "" {
 			prefix = kind + " · "
 		}
-		snippet := ui.Truncate(ui.Emojicon(p.Body), 120)
+		snippet := ui.Truncate(ui.FormatBodyPlain(p.Body), 120)
 		if p.IsArt {
 			snippet = ui.FormatArt(p.Body, p.ArtColors, true)
 		}

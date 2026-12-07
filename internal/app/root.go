@@ -401,7 +401,7 @@ func offlineSavedLine(saved time.Time) string {
 }
 
 func printThreadComment(n int, cm api.Comment) {
-	ui.Printf("%d. %s · %s\n   %s\n", n, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.Emojicon(cm.Body)))
+	ui.Printf("%d. %s · %s\n   %s\n", n, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.FormatBody(cm.Body)))
 	if cm.Chess != nil && !cm.BlockedPlaceholder {
 		if board := ui.FormatChessBoard(cm.Chess.Board); board != "" {
 			ui.Printf("   %s\n", indentBody(board))
@@ -511,11 +511,11 @@ func showPostThreadAtLeast(ctx context.Context, id string, minFill int) (backToM
 	} else if post.IsPoll {
 		ui.Printf(" [poll]\n")
 		printWritingPromptQuote(post.WritingPromptText)
-		ui.Printf("%s\n\n", ui.Emojicon(post.Body))
+		ui.Printf("%s\n\n", ui.FormatBody(post.Body))
 	} else {
 		ui.Printf("\n")
 		printWritingPromptQuote(post.WritingPromptText)
-		ui.Printf("%s\n\n", ui.Emojicon(post.Body))
+		ui.Printf("%s\n\n", ui.FormatBody(post.Body))
 	}
 	if len(comments) == 0 {
 		ui.Println("(no comments)")
@@ -2403,7 +2403,7 @@ func printPosts(posts []api.Post) {
 			ui.Println("---")
 		}
 		kind := ""
-		snippet := ui.Truncate(ui.Emojicon(p.Body), 120)
+		snippet := ui.Truncate(ui.FormatBodyPlain(p.Body), 120)
 		if p.IsArt {
 			kind = "art · "
 			snippet = ui.FormatArt(p.Body, p.ArtColors, true)
