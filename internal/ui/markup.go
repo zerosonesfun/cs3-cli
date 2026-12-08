@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 )
@@ -33,22 +35,64 @@ type markupCandidate struct {
 	prio  int
 }
 
-var (
-	reMarkupSpoiler   = regexp.MustCompile(`(?s)\|\|(.+?)\|\|`)
-	reMarkupBold      = regexp.MustCompile(`(?s)\*\*(.+?)\*\*`)
-	reMarkupUnderline = regexp.MustCompile(`(?s)__(.+?)__`)
-	reMarkupStrike    = regexp.MustCompile(`(?s)~~(.+?)~~`)
-	reMarkupMdLink    = regexp.MustCompile(`\[([^\]\n]+)\]\(((?:https?://|www\.)[^\s)]+)\)`)
-)
+var reMarkupMdLink = regexp.MustCompile(`\[([^\]\n]+)\]\(((?:https?://|www\.)[^\s)]+)\)`)
+
+// isWeakMarkupInner: single non-letter/non-number stays literal (matches PHP).
+func isWeakMarkupInner(inner string) bool {
+	r, size := utf8.DecodeRuneInString(inner)
+	if r == utf8.RuneError && size == 0 {
+		return false
+	}
+	if size != len(inner) {
+		return false
+	}
+	return !(unicode.IsLetter(r) || unicode.IsNumber(r))
+}
 
 // FormatBody applies emojicon then inline markup for post/comment display.
+// Tight ~~~~ fences are stripped (terminals cannot pack line-height); inner text stays.
 func FormatBody(s string) string {
-	return FormatMarkup(Emojicon(s))
+	return FormatMarkup(Emojicon(stripTightFences(s)))
 }
 
 // FormatBodyPlain strips markup markers (no ANSI). Safe to Truncate.
 func FormatBodyPlain(s string) string {
-	return stripMarkup(Emojicon(s))
+	return stripMarkup(Emojicon(stripTightFences(s)))
+}
+
+var reTightFenceLine = regexp.MustCompile(`^~~~~\s*$`)
+
+// stripTightFences drops closed ~~~~ fence lines and keeps inner text (matches PHP stripTightFences).
+func stripTightFences(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	pending := make([]string, 0)
+	inFence := false
+	for _, line := range lines {
+		if reTightFenceLine.MatchString(line) {
+			if inFence {
+				out = append(out, pending...)
+				pending = pending[:0]
+				inFence = false
+			} else {
+				inFence = true
+				pending = pending[:0]
+			}
+			continue
+		}
+		if inFence {
+			pending = append(pending, line)
+		} else {
+			out = append(out, line)
+		}
+	}
+	if inFence {
+		out = append(out, "~~~~")
+		out = append(out, pending...)
+	}
+	return strings.Join(out, "\n")
 }
 
 func stripMarkup(s string) string {
@@ -113,36 +157,11 @@ func markupSegments(text string) []markupSegment {
 	if text == "" {
 		return []markupSegment{{kind: markupPlain, text: ""}}
 	}
-	specs := []struct {
-		kind markupKind
-		re   *regexp.Regexp
-		prio int
-	}{
-		{markupSpoiler, reMarkupSpoiler, 5},
-		{markupBold, reMarkupBold, 4},
-		{markupUnderline, reMarkupUnderline, 4},
-		{markupStrike, reMarkupStrike, 4},
-	}
 	var candidates []markupCandidate
-	for _, spec := range specs {
-		matches := spec.re.FindAllStringSubmatchIndex(text, -1)
-		for _, m := range matches {
-			if len(m) < 4 {
-				continue
-			}
-			inner := text[m[2]:m[3]]
-			if inner == "" {
-				continue
-			}
-			candidates = append(candidates, markupCandidate{
-				kind:  spec.kind,
-				pos:   m[0],
-				len:   m[1] - m[0],
-				inner: inner,
-				prio:  spec.prio,
-			})
-		}
-	}
+	candidates = append(candidates, delimitedPairCandidates(text, markupSpoiler, '|', 5)...)
+	candidates = append(candidates, delimitedPairCandidates(text, markupBold, '*', 4)...)
+	candidates = append(candidates, delimitedPairCandidates(text, markupUnderline, '_', 4)...)
+	candidates = append(candidates, delimitedPairCandidates(text, markupStrike, '~', 4)...)
 	candidates = append(candidates, italicCandidates(text)...)
 	if len(candidates) == 0 {
 		return []markupSegment{{kind: markupPlain, text: text}}
@@ -199,6 +218,50 @@ func markupSegments(text string) []markupSegment {
 	return out
 }
 
+// RE2 has no lookbehind; exact two-char open/close not inside a longer run.
+func delimitedPairCandidates(text string, kind markupKind, ch byte, prio int) []markupCandidate {
+	var out []markupCandidate
+	i := 0
+	for i+1 < len(text) {
+		if text[i] != ch || text[i+1] != ch {
+			i++
+			continue
+		}
+		if (i > 0 && text[i-1] == ch) || (i+2 < len(text) && text[i+2] == ch) {
+			i++
+			continue
+		}
+		open := i
+		j := i + 2
+		for j+1 < len(text) {
+			if text[j] != ch || text[j+1] != ch {
+				j++
+				continue
+			}
+			if (j > 0 && text[j-1] == ch) || (j+2 < len(text) && text[j+2] == ch) {
+				j++
+				continue
+			}
+			inner := text[open+2 : j]
+			if inner != "" && !isWeakMarkupInner(inner) {
+				out = append(out, markupCandidate{
+					kind:  kind,
+					pos:   open,
+					len:   j + 2 - open,
+					inner: inner,
+					prio:  prio,
+				})
+			}
+			i = j + 2
+			break
+		}
+		if j+1 >= len(text) {
+			i = open + 1
+		}
+	}
+	return out
+}
+
 // RE2 has no lookbehind; find single-* pairs that are not part of **.
 func italicCandidates(text string) []markupCandidate {
 	var out []markupCandidate
@@ -224,7 +287,7 @@ func italicCandidates(text string) []markupCandidate {
 				continue
 			}
 			inner := text[open+1 : j]
-			if inner != "" {
+			if inner != "" && !isWeakMarkupInner(inner) {
 				out = append(out, markupCandidate{
 					kind:  markupItalic,
 					pos:   open,

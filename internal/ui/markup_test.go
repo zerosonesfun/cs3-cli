@@ -63,3 +63,54 @@ func TestFormatBodyPlainNoANSI(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 }
+
+func TestMarkupPipeRunStaysLiteral(t *testing.T) {
+	s := "||||||||||"
+	segs := markupSegments(s)
+	if len(segs) != 1 || segs[0].kind != markupPlain || segs[0].text != s {
+		t.Fatalf("got %+v", segs)
+	}
+}
+
+func TestMarkupExactSpoilerStillWorks(t *testing.T) {
+	segs := markupSegments("||secret||")
+	if len(segs) != 1 || segs[0].kind != markupSpoiler || segs[0].text != "secret" {
+		t.Fatalf("got %+v", segs)
+	}
+}
+
+func TestMarkupWeakUnderlineInnerLiteral(t *testing.T) {
+	s := ".__.__."
+	segs := markupSegments(s)
+	if len(segs) != 1 || segs[0].kind != markupPlain || segs[0].text != s {
+		t.Fatalf("got %+v", segs)
+	}
+}
+
+func TestMarkupTriplePipeRunLiteral(t *testing.T) {
+	s := "|||x|||"
+	segs := markupSegments(s)
+	if len(segs) != 1 || segs[0].kind != markupPlain || segs[0].text != s {
+		t.Fatalf("got %+v", segs)
+	}
+}
+
+func TestMarkupWeakEmojiAndNumber(t *testing.T) {
+	emoji := "||😀||"
+	segs := markupSegments(emoji)
+	if len(segs) != 1 || segs[0].kind != markupPlain || segs[0].text != emoji {
+		t.Fatalf("emoji spoiler should stay literal: %+v", segs)
+	}
+	num := "||²||"
+	segs = markupSegments(num)
+	if len(segs) != 1 || segs[0].kind != markupSpoiler || segs[0].text != "²" {
+		t.Fatalf("superscript 2 should be spoiler: %+v", segs)
+	}
+}
+
+func TestMarkupWeakThenRealSpoiler(t *testing.T) {
+	segs := markupSegments("||.|| ||ok||")
+	if len(segs) != 2 || segs[0].kind != markupPlain || segs[0].text != "||.|| " || segs[1].kind != markupSpoiler || segs[1].text != "ok" {
+		t.Fatalf("got %+v", segs)
+	}
+}
