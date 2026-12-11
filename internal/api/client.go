@@ -86,6 +86,8 @@ type User struct {
 	PetDisabled              bool             `json:"pet_disabled"`
 	HideBubbledPosts         bool             `json:"hide_bubbled_posts"`
 	HidePrompts              bool             `json:"hide_prompts"`
+	ShowFullPosts            bool             `json:"show_full_posts"`
+	ShowFullComments         bool             `json:"show_full_comments"`
 	BlockContentPhraseOn           bool             `json:"block_content_phrase_on"`
 	BlockContentPhrase             string           `json:"block_content_phrase"`
 	BlockContentPhraseMainFeedOnly bool             `json:"block_content_phrase_main_feed_only"`

@@ -1510,7 +1510,7 @@ func settingsGet() *cobra.Command {
 func settingsSet() *cobra.Command {
 	var (
 		theme, font, timezone, petName, username, password, federateDest, blockPhrase, blockRegex                                                                   string
-		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, wallPostPings, digest, digestAway, hideBubbles, hidePrompts, fed, fedComments, petDisabled string
+		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, wallPostPings, digest, digestAway, hideBubbles, hidePrompts, showFullPosts, showFullComments, fed, fedComments, petDisabled string
 		blockPhraseOn, blockRegexOn, blockPhraseMainOnly, blockRegexMainOnly                                                                                        string
 		offlineOn, offlineLimit, offlineThreads                                                                                                                    string
 		offlineClear                                                                                                                                               bool
@@ -1542,6 +1542,8 @@ func settingsSet() *cobra.Command {
 				"pet_disabled":              &petDisabled,
 				"hide_bubbled_posts":        &hideBubbles,
 				"hide_prompts":              &hidePrompts,
+				"show_full_posts":           &showFullPosts,
+				"show_full_comments":        &showFullComments,
 				"block_content_phrase_on":             &blockPhraseOn,
 				"block_content_phrase_main_feed_only": &blockPhraseMainOnly,
 				"block_content_regex_on":              &blockRegexOn,
@@ -1711,6 +1713,8 @@ func settingsSet() *cobra.Command {
 	cmd.Flags().StringVar(&petDisabled, "pet-disabled", "", "on|off - hide your pet")
 	cmd.Flags().StringVar(&hideBubbles, "hide-bubbles", "", "on|off - hide bubbled posts from main feed")
 	cmd.Flags().StringVar(&hidePrompts, "hide-prompts", "", "on|off - turn off prompts and hide Prompt replies from main feed")
+	cmd.Flags().StringVar(&showFullPosts, "show-full-posts", "", "on|off - turn off truncated posts (no More button on website/iOS)")
+	cmd.Flags().StringVar(&showFullComments, "show-full-comments", "", "on|off - turn off truncated comments (no More button on website)")
 	cmd.Flags().StringVar(&blockPhraseOn, "block-phrase-on", "", "on|off - block posts/comments containing a phrase")
 	cmd.Flags().StringVar(&blockPhrase, "block-phrase", "", "word or phrase to hide from feeds (with --block-phrase-on)")
 	cmd.Flags().StringVar(&blockPhraseMainOnly, "block-phrase-main-only", "", "on|off - phrase filter only on main feed")
@@ -1815,6 +1819,8 @@ func settingsInteractive(ctx context.Context) error {
 	ui.Println("23) Toggle turn off prompts")
 	ui.Println("24) Blocked Posts phrase filter")
 	ui.Println("25) Blocked Posts regex filter")
+	ui.Println("26) Toggle turn off truncated posts")
+	ui.Println("27) Toggle turn off truncated comments")
 	ui.Println("0) Back")
 	choice, err := ui.ReadLine("Choice: ")
 	if err != nil || choice == "" || choice == "0" {
@@ -1908,6 +1914,10 @@ func settingsInteractive(ctx context.Context) error {
 		patch["federate_comments"] = !u.FederateComments
 	case "23":
 		patch["hide_prompts"] = !u.HidePrompts
+	case "26":
+		patch["show_full_posts"] = !u.ShowFullPosts
+	case "27":
+		patch["show_full_comments"] = !u.ShowFullComments
 	default:
 		return fmt.Errorf("unknown choice")
 	}
@@ -2467,6 +2477,8 @@ func printSettings(u api.User, pet *api.Pet, petErr error) {
 	ui.Printf("  username changes:      %d of 3 left (max 3 lifetime)\n", u.UsernameChangesRemaining)
 	ui.Printf("  theme:                 %s\n", u.UITheme)
 	ui.Printf("  font:                  %s\n", u.UIFont)
+	ui.Printf("  full posts (no More):     %s\n", onOff(u.ShowFullPosts))
+	ui.Printf("  full comments (no More):  %s\n", onOff(u.ShowFullComments))
 	ui.Println("Bubbled Posts:")
 	ui.Println("  (old posts that get bubbled to the top of the main feed once a day)")
 	ui.Printf("  hide bubbled posts:    %s\n", onOff(u.HideBubbledPosts))
