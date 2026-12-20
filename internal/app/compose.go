@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/zerosonesfun/cs3-cli/internal/api"
 	"github.com/zerosonesfun/cs3-cli/internal/offline"
 	"github.com/zerosonesfun/cs3-cli/internal/ui"
-	"github.com/spf13/cobra"
 )
 
 func cmdMine() *cobra.Command {
@@ -314,7 +314,11 @@ func editPost(ctx context.Context, id string) error {
 	if post.EditRequiresReason {
 		return fmt.Errorf("this edit requires a moderation reason — use the website")
 	}
-	body, bodyColor, colorChanged, err := readThoughtBodyForEdit(post.Body, post.BodyColor)
+	editBody := post.Body
+	if post.EditBody != "" {
+		editBody = post.EditBody
+	}
+	body, bodyColor, colorChanged, err := readThoughtBodyForEdit(editBody, post.BodyColor)
 	if err != nil {
 		return err
 	}

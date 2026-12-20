@@ -174,6 +174,39 @@ func TestClearKeepsPrefs(t *testing.T) {
 	}
 }
 
+func TestHidesBlockedAuthorsAndMentions(t *testing.T) {
+	withRoot(t)
+	user := "ada"
+	if err := SavePrefs(user, Prefs{Enabled: true, LimitMB: 10, KeepThreads: true}); err != nil {
+		t.Fatal(err)
+	}
+	StoreFeed(user, []api.Post{
+		{ID: "keep", Username: "bea", Body: "hello @cara", Scope: "global", CreatedAt: "2024-06-02 00:00:00"},
+		{ID: "hide", Username: "cara", Body: "secret", Scope: "global", CreatedAt: "2024-06-01 00:00:00"},
+	})
+	StoreThread(user, api.Post{ID: "thread", Username: "bea", Body: "talk @cara", Scope: "global", CreatedAt: "2024-06-03 00:00:00", CommentCount: 1}, []api.Comment{
+		{ID: "c1", Username: "cara", Body: "from cara", CreatedAt: "2024-06-03 00:00:01"},
+	})
+	SaveHide(user, HideState{Usernames: []string{"cara"}, Viewer: user, CommentBlocked: "[hidden]"})
+	page, ok := LoadFeed(user)
+	if !ok || len(page.Posts) != 1 || page.Posts[0].ID != "keep" {
+		t.Fatalf("feed should drop blocked authors: %+v %v", page, ok)
+	}
+	if page.Posts[0].Body != "hello @user" {
+		t.Fatalf("feed mentions: %q", page.Posts[0].Body)
+	}
+	thread, ok := LoadThread(user, "thread")
+	if !ok || thread.Post.Body != "talk @user" {
+		t.Fatalf("thread post: %+v %v", thread, ok)
+	}
+	if len(thread.Comments) != 1 || thread.Comments[0].Username != "user" || thread.Comments[0].Body != "[hidden]" || thread.Comments[0].UnhideBody != "from cara" {
+		t.Fatalf("thread comment: %+v", thread.Comments)
+	}
+	if _, ok := LoadThread(user, "hide"); ok {
+		t.Fatal("blocked author's post should not open")
+	}
+}
+
 func withRoot(t *testing.T) {
 	t.Helper()
 	SetRoot(t.TempDir())

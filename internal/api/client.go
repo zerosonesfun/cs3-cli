@@ -68,26 +68,26 @@ func New(baseURL, token string) *Client {
 }
 
 type User struct {
-	Username                 string           `json:"username"`
-	UITheme                  string           `json:"ui_theme"`
-	UIFont                   string           `json:"ui_font"`
-	Timezone                 string           `json:"timezone"`
-	Bio                      string           `json:"bio"`
-	PreferredBodyColor       string           `json:"preferred_body_color"`
-	SoundEnabled             bool             `json:"sound_enabled"`
-	AllowProfilePosts        bool             `json:"allow_profile_posts"`
-	BlockClickInvites        bool             `json:"block_click_invites"`
-	AllowPings               bool             `json:"allow_pings"`
-	AllowPostCommentPings    bool             `json:"allow_post_comment_pings"`
-	AllowCommentReplyPings   bool             `json:"allow_comment_reply_pings"`
-	AllowWallPostPings       bool             `json:"allow_wall_post_pings"`
-	EmailPingDigest          bool             `json:"email_ping_digest"`
-	EmailPingDigestIfAway    bool             `json:"email_ping_digest_if_away"`
-	PetDisabled              bool             `json:"pet_disabled"`
-	HideBubbledPosts         bool             `json:"hide_bubbled_posts"`
-	HidePrompts              bool             `json:"hide_prompts"`
-	ShowFullPosts            bool             `json:"show_full_posts"`
-	ShowFullComments         bool             `json:"show_full_comments"`
+	Username                       string           `json:"username"`
+	UITheme                        string           `json:"ui_theme"`
+	UIFont                         string           `json:"ui_font"`
+	Timezone                       string           `json:"timezone"`
+	Bio                            string           `json:"bio"`
+	PreferredBodyColor             string           `json:"preferred_body_color"`
+	SoundEnabled                   bool             `json:"sound_enabled"`
+	AllowProfilePosts              bool             `json:"allow_profile_posts"`
+	BlockClickInvites              bool             `json:"block_click_invites"`
+	AllowPings                     bool             `json:"allow_pings"`
+	AllowPostCommentPings          bool             `json:"allow_post_comment_pings"`
+	AllowCommentReplyPings         bool             `json:"allow_comment_reply_pings"`
+	AllowWallPostPings             bool             `json:"allow_wall_post_pings"`
+	EmailPingDigest                bool             `json:"email_ping_digest"`
+	EmailPingDigestIfAway          bool             `json:"email_ping_digest_if_away"`
+	PetDisabled                    bool             `json:"pet_disabled"`
+	HideBubbledPosts               bool             `json:"hide_bubbled_posts"`
+	HidePrompts                    bool             `json:"hide_prompts"`
+	ShowFullPosts                  bool             `json:"show_full_posts"`
+	ShowFullComments               bool             `json:"show_full_comments"`
 	BlockContentPhraseOn           bool             `json:"block_content_phrase_on"`
 	BlockContentPhrase             string           `json:"block_content_phrase"`
 	BlockContentPhraseMainFeedOnly bool             `json:"block_content_phrase_main_feed_only"`
@@ -95,11 +95,11 @@ type User struct {
 	BlockContentRegex              string           `json:"block_content_regex"`
 	BlockContentRegexMainFeedOnly  bool             `json:"block_content_regex_main_feed_only"`
 	FederateGlobal                 bool             `json:"federate_global"`
-	FederateDestination      string           `json:"federate_destination"`
-	FederateComments         bool             `json:"federate_comments"`
-	Mastodon                 *MastodonAccount `json:"mastodon"`
-	UsernameChangeCount      int              `json:"username_change_count"`
-	UsernameChangesRemaining int              `json:"username_changes_remaining"`
+	FederateDestination            string           `json:"federate_destination"`
+	FederateComments               bool             `json:"federate_comments"`
+	Mastodon                       *MastodonAccount `json:"mastodon"`
+	UsernameChangeCount            int              `json:"username_change_count"`
+	UsernameChangesRemaining       int              `json:"username_changes_remaining"`
 }
 
 type MastodonAccount struct {
@@ -133,6 +133,7 @@ type Post struct {
 	UpdatedAt            string `json:"updated_at"`
 	CommentCount         int    `json:"comment_count"`
 	CanEdit              bool   `json:"can_edit"`
+	EditBody             string `json:"edit_body"`
 	CanDelete            bool   `json:"can_delete"`
 	EditRequiresReason   bool   `json:"edit_requires_reason"`
 	DeleteRequiresReason bool   `json:"delete_requires_reason"`
@@ -194,6 +195,8 @@ type Comment struct {
 	Status             string `json:"status"`
 	WallQuoteCount     int    `json:"wall_quote_count"`
 	BlockedPlaceholder bool   `json:"blocked_placeholder"`
+	ContentBlocked     bool   `json:"content_blocked"`
+	UnhideBody         string `json:"unhide_body"`
 	Chess              *Chess `json:"chess,omitempty"`
 	Ttt                *Ttt   `json:"ttt,omitempty"`
 }
@@ -713,14 +716,14 @@ func (c *Client) PostThread(ctx context.Context, id string) (Post, []Comment, *C
 		return Post{}, nil, nil, nil, false, 0, fmt.Errorf("invalid post id")
 	}
 	var resp struct {
-		OK                  bool       `json:"ok"`
-		Error               string     `json:"error"`
-		Post                Post       `json:"post"`
-		Comments            []Comment  `json:"comments"`
-		CommentsHasMore     bool       `json:"comments_has_more"`
-		CommentsNextOffset  *int       `json:"comments_next_offset"`
-		ChessGame           *ChessGame `json:"chess_game"`
-		TttGame             *TttGame   `json:"ttt_game"`
+		OK                 bool       `json:"ok"`
+		Error              string     `json:"error"`
+		Post               Post       `json:"post"`
+		Comments           []Comment  `json:"comments"`
+		CommentsHasMore    bool       `json:"comments_has_more"`
+		CommentsNextOffset *int       `json:"comments_next_offset"`
+		ChessGame          *ChessGame `json:"chess_game"`
+		TttGame            *TttGame   `json:"ttt_game"`
 	}
 	path := "/api/v1/posts/" + url.PathEscape(id) + "?comments_limit=500"
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &resp); err != nil {
@@ -1084,6 +1087,34 @@ func (c *Client) ReminderDelete(ctx context.Context, id int64) error {
 	return nil
 }
 
+type HiddenBlocks struct {
+	Usernames                      []string `json:"usernames"`
+	Viewer                         string   `json:"viewer"`
+	CommentBlocked                 string   `json:"comment_blocked"`
+	CommentContent                 string   `json:"comment_content"`
+	BlockContentPhraseOn           bool     `json:"block_content_phrase_on"`
+	BlockContentPhrase             string   `json:"block_content_phrase"`
+	BlockContentPhraseMainFeedOnly bool     `json:"block_content_phrase_main_feed_only"`
+	BlockContentRegexOn            bool     `json:"block_content_regex_on"`
+	BlockContentRegex              string   `json:"block_content_regex"`
+	BlockContentRegexMainFeedOnly  bool     `json:"block_content_regex_main_feed_only"`
+}
+
+func (c *Client) HiddenBlocks(ctx context.Context) (HiddenBlocks, error) {
+	var resp struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		HiddenBlocks
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/blocks/hidden", nil, true, &resp); err != nil {
+		return HiddenBlocks{}, err
+	}
+	if !resp.OK {
+		return HiddenBlocks{}, &APIError{Status: 400, Message: resp.Error}
+	}
+	return resp.HiddenBlocks, nil
+}
+
 func (c *Client) Blocks(ctx context.Context, page int) ([]BlockedUser, bool, error) {
 	if page < 1 {
 		page = 1
@@ -1114,7 +1145,7 @@ func (c *Client) BlockUser(ctx context.Context, username string) error {
 		Error string `json:"error"`
 	}
 	path := fmt.Sprintf("/api/v1/users/%s/block", url.PathEscape(username))
-	if err := c.doMutateJSON(ctx, http.MethodPost, path, map[string]any{}, "", &resp); err != nil {
+	if err := c.doMutateJSON(ctx, http.MethodPost, path, map[string]any{"confirm": true}, "", &resp); err != nil {
 		return err
 	}
 	if !resp.OK {

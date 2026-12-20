@@ -111,6 +111,9 @@ func doLogin(ctx context.Context) error {
 	cfg, _ := config.Load()
 	cfg.Username = user.Username
 	_ = config.Save(cfg)
+	if authed, err := client(true); err == nil {
+		syncOfflineHide(ctx, authed, user.Username)
+	}
 	ui.Printf("Logged in as %s.\n", user.Username)
 	return nil
 }
@@ -382,7 +385,30 @@ func loadFeedPosts(ctx context.Context, c *api.Client) ([]api.Post, bool, error)
 		return nil, false, formatErr(err)
 	}
 	offline.StoreFeed(user, posts)
+	syncOfflineHide(ctx, c, user)
 	return posts, false, nil
+}
+
+func syncOfflineHide(ctx context.Context, c *api.Client, user string) {
+	if user == "" || c == nil {
+		return
+	}
+	hidden, err := c.HiddenBlocks(ctx)
+	if err != nil {
+		return
+	}
+	offline.SaveHide(user, offline.HideState{
+		Usernames:      hidden.Usernames,
+		Viewer:         hidden.Viewer,
+		CommentBlocked: hidden.CommentBlocked,
+		CommentContent: hidden.CommentContent,
+		PhraseOn:       hidden.BlockContentPhraseOn,
+		Phrase:         hidden.BlockContentPhrase,
+		PhraseMain:     hidden.BlockContentPhraseMainFeedOnly,
+		RegexOn:        hidden.BlockContentRegexOn,
+		Regex:          hidden.BlockContentRegex,
+		RegexMain:      hidden.BlockContentRegexMainFeedOnly,
+	})
 }
 
 func localUsername() string {
@@ -401,7 +427,11 @@ func offlineSavedLine(saved time.Time) string {
 }
 
 func printThreadComment(n int, cm api.Comment) {
-	ui.Printf("%d. %s · %s\n   %s\n", n, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.FormatBody(cm.Body)))
+	body := cm.Body
+	if cm.BlockedPlaceholder && !cm.ContentBlocked && strings.TrimSpace(cm.UnhideBody) != "" {
+		body = cm.UnhideBody
+	}
+	ui.Printf("%d. %s · %s\n   %s\n", n, formatUsername(cm.Username, cm.WallQuoteCount), cm.CreatedAt, indentBody(ui.FormatBody(body)))
 	if cm.Chess != nil && !cm.BlockedPlaceholder {
 		if board := ui.FormatChessBoard(cm.Chess.Board); board != "" {
 			ui.Printf("   %s\n", indentBody(board))
@@ -468,6 +498,7 @@ func showPostThreadAtLeast(ctx context.Context, id string, minFill int) (backToM
 		readOnly = true
 		ui.Println(offlineSavedLine(page.SavedAt))
 	} else {
+		syncOfflineHide(ctx, c, user)
 		offline.StoreThread(user, post, comments)
 		// Chess/ttt reload: quietly refill past the first 500 to prior depth.
 		for hasMore && len(comments) < minFill {
@@ -864,9 +895,24 @@ func blockUser(ctx context.Context, username string) error {
 	if username == "" {
 		return fmt.Errorf("username is required")
 	}
+	ui.Println("You are about to block this user. You can unblock them in your settings at any time. But, before you do this we want you to realize that blocking this user means:")
+	ui.Println("• They will not be able to see your profile and you will not be able to see theirs")
+	ui.Println("• They will not see your posts and you will not see theirs (unless they are logged out and your post happens to be showing temporarily on the website's main page or in the RSS feed as one of the community's latest posts)")
+	ui.Println("• They will not be able to immediately see your comments and you will not be able to immediately see theirs (however, either of you will be able to tap to unhide blocked comments temporarily in an effort to keep discussion flow intact)")
+	ui.Println("Blocking someone should be a last resort. Don't forget you have private Clicks, your Subs feed, and other post hiding features in your settings.")
+	ui.Println("")
+	ok, err := ui.Confirm("Do you still want to continue?")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
 	if err := c.BlockUser(ctx, username); err != nil {
 		return formatErr(err)
 	}
+	offline.AddHidden(localUsername(), username)
+	syncOfflineHide(ctx, c, localUsername())
 	ui.Printf("Blocked @%s.\n", username)
 	return nil
 }
@@ -883,6 +929,7 @@ func unblockUser(ctx context.Context, username string) error {
 	if err := c.UnblockUser(ctx, username); err != nil {
 		return formatErr(err)
 	}
+	syncOfflineHide(ctx, c, localUsername())
 	ui.Printf("Unblocked @%s.\n", username)
 	return nil
 }
@@ -1193,6 +1240,14 @@ func formatRemindAtLocal(utc string) string {
 	return when.Local().Format("2006-01-02 15:04")
 }
 
+func printReminderLine(n int, r api.Reminder) {
+	if strings.TrimSpace(r.PostID) == "" {
+		ui.Printf("%d) Reminder unavailable\n   %s\n", n, formatRemindAtLocal(r.RemindAt))
+		return
+	}
+	ui.Printf("%d) %s\n   %s · post %s\n", n, r.Excerpt, formatRemindAtLocal(r.RemindAt), r.PostID)
+}
+
 func showReminders(ctx context.Context) error {
 	c, err := client(true)
 	if err != nil {
@@ -1212,7 +1267,7 @@ func showReminders(ctx context.Context) error {
 		all = append(all, reminders...)
 		for i, r := range reminders {
 			n := len(all) - len(reminders) + i + 1
-			ui.Printf("%d) %s\n   %s · post %s\n", n, r.Excerpt, formatRemindAtLocal(r.RemindAt), r.PostID)
+			printReminderLine(n, r)
 		}
 		if hasMore {
 			more, err := ui.Confirm("Load more")
@@ -1270,7 +1325,7 @@ func showReminders(ctx context.Context) error {
 			return nil
 		}
 		for i, rem := range all {
-			ui.Printf("%d) %s\n   %s · post %s\n", i+1, rem.Excerpt, formatRemindAtLocal(rem.RemindAt), rem.PostID)
+			printReminderLine(i+1, rem)
 		}
 	}
 }
@@ -1509,11 +1564,11 @@ func settingsGet() *cobra.Command {
 
 func settingsSet() *cobra.Command {
 	var (
-		theme, font, timezone, petName, username, password, federateDest, blockPhrase, blockRegex                                                                   string
+		theme, font, timezone, petName, username, password, federateDest, blockPhrase, blockRegex                                                                                                                  string
 		sound, profilePosts, blockInvites, pings, postCommentPings, commentReplyPings, wallPostPings, digest, digestAway, hideBubbles, hidePrompts, showFullPosts, showFullComments, fed, fedComments, petDisabled string
-		blockPhraseOn, blockRegexOn, blockPhraseMainOnly, blockRegexMainOnly                                                                                        string
-		offlineOn, offlineLimit, offlineThreads                                                                                                                    string
-		offlineClear                                                                                                                                               bool
+		blockPhraseOn, blockRegexOn, blockPhraseMainOnly, blockRegexMainOnly                                                                                                                                       string
+		offlineOn, offlineLimit, offlineThreads                                                                                                                                                                    string
+		offlineClear                                                                                                                                                                                               bool
 	)
 	cmd := &cobra.Command{
 		Use:   "set",
@@ -1530,20 +1585,20 @@ func settingsSet() *cobra.Command {
 				patch["timezone"] = timezone
 			}
 			boolFields := map[string]*string{
-				"sound_enabled":             &sound,
-				"allow_profile_posts":       &profilePosts,
-				"block_click_invites":       &blockInvites,
-				"allow_pings":               &pings,
-				"allow_post_comment_pings":  &postCommentPings,
-				"allow_comment_reply_pings": &commentReplyPings,
-				"allow_wall_post_pings":     &wallPostPings,
-				"email_ping_digest":         &digest,
-				"email_ping_digest_if_away": &digestAway,
-				"pet_disabled":              &petDisabled,
-				"hide_bubbled_posts":        &hideBubbles,
-				"hide_prompts":              &hidePrompts,
-				"show_full_posts":           &showFullPosts,
-				"show_full_comments":        &showFullComments,
+				"sound_enabled":                       &sound,
+				"allow_profile_posts":                 &profilePosts,
+				"block_click_invites":                 &blockInvites,
+				"allow_pings":                         &pings,
+				"allow_post_comment_pings":            &postCommentPings,
+				"allow_comment_reply_pings":           &commentReplyPings,
+				"allow_wall_post_pings":               &wallPostPings,
+				"email_ping_digest":                   &digest,
+				"email_ping_digest_if_away":           &digestAway,
+				"pet_disabled":                        &petDisabled,
+				"hide_bubbled_posts":                  &hideBubbles,
+				"hide_prompts":                        &hidePrompts,
+				"show_full_posts":                     &showFullPosts,
+				"show_full_comments":                  &showFullComments,
 				"block_content_phrase_on":             &blockPhraseOn,
 				"block_content_phrase_main_feed_only": &blockPhraseMainOnly,
 				"block_content_regex_on":              &blockRegexOn,
@@ -1666,6 +1721,19 @@ func settingsSet() *cobra.Command {
 				pet, loadErr = fetchPetPeek(ctx, c)
 			}
 			allOk := petErr == nil && prefErr == nil && userErr == nil
+			if savedUser && u.Username != "" {
+				if cfg, err := config.Load(); err == nil {
+					cfg.Username = u.Username
+					_ = config.Save(cfg)
+				}
+			}
+			if savedPrefs || savedUser {
+				hideUser := localUsername()
+				if u.Username != "" {
+					hideUser = u.Username
+				}
+				syncOfflineHide(ctx, c, hideUser)
+			}
 			if allOk {
 				ui.Println("Saved.")
 			} else {
@@ -2148,6 +2216,11 @@ func setUsernameInteractive(ctx context.Context, c *api.Client, u api.User) erro
 	if err != nil {
 		return formatErr(err)
 	}
+	if cfg, cfgErr := config.Load(); cfgErr == nil && updated.Username != "" {
+		cfg.Username = updated.Username
+		_ = config.Save(cfg)
+	}
+	syncOfflineHide(ctx, c, updated.Username)
 	ui.Println("Saved.")
 	printSettingsLoaded(ctx, c, updated)
 	return nil

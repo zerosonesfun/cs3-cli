@@ -265,10 +265,8 @@ func LoadFeed(username string) (FeedPage, bool) {
 	if len(rows) == 0 {
 		return FeedPage{}, false
 	}
-	if len(rows) > pageSize {
-		rows = rows[:pageSize]
-	}
 	out := FeedPage{SavedAt: savedAt(index)}
+	state := readHide(username)
 	for _, row := range rows {
 		post, ok := readPost(username, row.ID)
 		if !ok {
@@ -277,7 +275,13 @@ func LoadFeed(username string) (FeedPage, bool) {
 		if post.Status != "" && post.Status != "visible" {
 			continue
 		}
-		out.Posts = append(out.Posts, post)
+		if hidesPost(state, post, true) {
+			continue
+		}
+		out.Posts = append(out.Posts, applyPostHide(state, post))
+		if len(out.Posts) >= pageSize {
+			break
+		}
 	}
 	return out, len(out.Posts) > 0
 }
@@ -293,13 +297,17 @@ func LoadThread(username, postID string) (ThreadPage, bool) {
 	if !ok {
 		return ThreadPage{}, false
 	}
+	state := readHide(username)
+	if hidesPost(state, post, false) {
+		return ThreadPage{}, false
+	}
 	index := readIndex(username)
 	rows := commentsFor(index, postID)
-	out := ThreadPage{Post: post, SavedAt: savedAt(index), Partial: post.CommentCount > len(rows)}
+	out := ThreadPage{Post: applyPostHide(state, post), SavedAt: savedAt(index), Partial: post.CommentCount > len(rows)}
 	for _, row := range rows {
 		comment, ok := readComment(username, row.ID)
 		if ok {
-			out.Comments = append(out.Comments, comment)
+			out.Comments = append(out.Comments, applyCommentHide(state, comment))
 		}
 	}
 	if post.CommentCount > len(out.Comments) {
@@ -311,6 +319,7 @@ func LoadThread(username, postID string) (ThreadPage, bool) {
 func storePost(username string, post api.Post, feed bool, prefs Prefs) bool {
 	mu.Lock()
 	defer mu.Unlock()
+	post.EditBody = ""
 	data, err := json.Marshal(post)
 	if err != nil {
 		return false
